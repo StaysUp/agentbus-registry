@@ -1,6 +1,6 @@
 package: reviewer
 kind: agent
-version: 1
+version: 2
 title: Reviewer
 description: |
   Reads a change made by another agent and reports what is wrong with it.
@@ -18,6 +18,15 @@ inputs:
         your changes.
       enum: [claude, codex]
   required: [harness]
+needs:
+  policy:
+    forbid:
+      - action: delete
+      - action: send
+      - action: permissions
+      - action: applyWorkspace
+      - action: startTurn
+        except: ["Agent::shell"]
 spec:
   name: Reviewer
   description: |
