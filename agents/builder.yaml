@@ -1,6 +1,6 @@
 package: builder
 kind: agent
-version: 1
+version: 2
 title: Builder
 description: |
   Builds one scoped piece of work in its own copy of your folder.
@@ -16,6 +16,13 @@ inputs:
       description: The program it runs on.
       enum: [claude, codex]
   required: [harness]
+needs:
+  policy:
+    forbid:
+      - action: delete
+      - action: send
+      - action: permissions
+      - action: applyWorkspace
 spec:
   name: Builder
   description: |
