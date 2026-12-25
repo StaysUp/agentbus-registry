@@ -1,6 +1,6 @@
 package: builder
 kind: agent
-version: 2
+version: 3
 title: Builder
 description: |
   Builds one scoped piece of work in its own copy of your folder.
@@ -15,7 +15,7 @@ inputs:
       type: string
       description: The program it runs on.
       enum: [claude, codex]
-  required: [harness]
+      default: claude
 needs:
   policy:
     forbid:
