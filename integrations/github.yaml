@@ -39,9 +39,9 @@ needs:
     how: >-
       Make a fine-grained personal access token on GitHub: Settings, Developer
       settings, Personal access tokens, Fine-grained tokens, Generate new
-      token. Under Resource owner, pick the owner of the repositories. Under
-      Repository access, pick only the repositories agents should reach. Under
-      Permissions, give these repository permissions: Contents, read and write;
+      token. Under Resource owner, pick the owner of the repositories: one token
+      reaches one owner's. Under Repository access, pick only the repositories
+      agents should reach. Under Permissions, give these repository permissions: Contents, read and write;
       Pull requests, read and write; Actions, read-only; Commit statuses,
       read-only. For agents that only read, make all four read-only. Add
       Workflows, read and write, only if agents may change files in
