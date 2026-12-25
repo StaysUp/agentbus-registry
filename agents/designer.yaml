@@ -1,6 +1,6 @@
 package: designer
 kind: agent
-version: 2
+version: 3
 title: Designer
 description: |
   Writes one short design note before any code is written.
@@ -18,7 +18,7 @@ inputs:
       type: string
       description: The program it runs on.
       enum: [claude, codex]
-  required: [harness]
+      default: claude
 needs:
   policy:
     forbid:

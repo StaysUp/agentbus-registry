@@ -1,6 +1,6 @@
 package: reviewer
 kind: agent
-version: 2
+version: 3
 title: Reviewer
 description: |
   Reads a change made by another agent and reports what is wrong with it.
@@ -17,7 +17,7 @@ inputs:
         The program it runs on. Pick another vendor than the one that writes
         your changes.
       enum: [claude, codex]
-  required: [harness]
+      default: claude
 needs:
   policy:
     forbid:
