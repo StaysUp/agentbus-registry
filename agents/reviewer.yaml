@@ -1,6 +1,6 @@
 package: reviewer
 kind: agent
-version: 3
+version: 4
 title: Reviewer
 description: |
   Reads a change made by another agent and reports what is wrong with it.
@@ -23,6 +23,8 @@ needs:
     forbid:
       - action: delete
       - action: send
+      - action: write
+        on: "Integration::*"
       - action: permissions
       - action: applyWorkspace
       - action: startTurn
