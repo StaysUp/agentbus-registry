@@ -1,6 +1,6 @@
 package: builder
 kind: agent
-version: 3
+version: 4
 title: Builder
 description: |
   Builds one scoped piece of work in its own copy of your folder.
@@ -21,6 +21,8 @@ needs:
     forbid:
       - action: delete
       - action: send
+      - action: write
+        on: "Integration::*"
       - action: permissions
       - action: applyWorkspace
 spec:
