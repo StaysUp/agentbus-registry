@@ -3,7 +3,7 @@
 The packages that come with [AgentBus](https://github.com/StaysUp/agentbus).
 
 A package is a ready-made definition. You add it, and AgentBus creates the
-thing it describes: an agent, an integration or a program. It is one small
+thing it describes: an agent, an integration or a tool. It is one small
 file. It holds no secrets and grants no access. You set access yourself, in
 AgentBus.
 
@@ -21,7 +21,8 @@ packages on its Registry page, and agents read them through the API
 |---|---|
 | `agents/` | agent: a name, a role and the harness it runs on |
 | `integrations/` | outside service your agents use, such as GitHub |
-| `programs/` | program: standing instructions that run on an event |
+| `tools/` | tool: one action an agent can take, as one call on the AgentBus API, such as asking another agent |
+| `programs/` | nothing yet |
 
 ## Adding a package
 
