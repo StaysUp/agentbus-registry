@@ -22,7 +22,7 @@ packages on its Registry page, and agents read them through the API
 | `agents/` | agent: a name, a role and the harness it runs on |
 | `integrations/` | outside service your agents use, such as GitHub |
 | `tools/` | tool: one action an agent can take, as one call on the AgentBus API, such as asking another agent |
-| `programs/` | nothing yet |
+| `automations/` | automation: steps that run by themselves, on a call, a schedule or an event |
 
 ## Adding a package
 
