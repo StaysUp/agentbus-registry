@@ -1,6 +1,6 @@
 package: reviewer
 kind: agent
-version: 4
+version: 5
 title: Reviewer
 description: |
   Reads a change made by another agent and reports what is wrong with it.
@@ -28,7 +28,6 @@ needs:
       - action: permissions
       - action: applyWorkspace
       - action: startTurn
-        except: ["Agent::shell"]
 spec:
   name: Reviewer
   description: |

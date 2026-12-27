@@ -1,0 +1,22 @@
+package: codex
+kind: agent
+version: 1
+title: Codex
+description: |
+  A general agent on the Codex CLI, with no special role.
+
+  It works in its own copy of your folder, and its work reaches the folder
+  only when it is applied. Send mode direct to have it work in the folder.
+needs:
+  runner:
+    - name: codex
+      short: Install the Codex CLI
+      url: https://github.com/openai/codex
+      how: >-
+        Install the Codex CLI on the machine that runs your turns:
+        npm install -g @openai/codex. Then sign in to it there.
+spec:
+  name: codex
+  harness: codex
+  access: subscription
+  mode: copy

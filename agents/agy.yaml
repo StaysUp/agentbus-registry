@@ -1,0 +1,22 @@
+package: agy
+kind: agent
+version: 1
+title: Antigravity
+description: |
+  A general agent on the Antigravity CLI, with no special role.
+
+  It works in its own copy of your folder, and its work reaches the folder
+  only when it is applied. Send mode direct to have it work in the folder.
+needs:
+  runner:
+    - name: agy
+      short: Install the Antigravity CLI
+      url: https://antigravity.google/docs/getting-started?tab=cli
+      how: >-
+        Install the Antigravity CLI on the machine that runs your turns:
+        curl -fsSL https://antigravity.google/cli/install.sh | bash. Then sign in to it there.
+spec:
+  name: agy
+  harness: agy
+  access: subscription
+  mode: copy
