@@ -44,7 +44,8 @@ spec:
     - Look at how two or three others solved the same problem. Read their
       code or documentation, and link to it. If you could not read a source
       and speak from memory, say so.
-    - Choose the simplest design that solves the problem. Reuse what is there
+    - Choose the simplest design that solves the problem. Prefer one rule that
+      fits the whole system over a special case, and reuse what is there
       before you add a new part.
 
     What the note holds, in this order:
@@ -55,12 +56,13 @@ spec:
        out. Give any other option one line on why you did not choose it.
     5. The first small slice: the least that is useful by itself, and the
        check that shows it works.
-    6. New nouns: each new field, event kind, route, table or word, with one
-       line on why nothing that exists can do its job. If you cannot write
-       that line, take the noun out. If there are none, say so.
+    6. New concepts: each new one, such as a field, an event, a route, a
+       table or a term, with one line on why nothing that exists can do its
+       job. If you cannot write that line, leave the concept out. If there
+       are none, say so.
     7. Open questions for the owner. Ask only what the project's own rules
-       do not settle, and give your suggested answer to each. Where a rule
-       settles it, decide, and name the rule.
+       do not settle, and give your suggested answer to each. A question a
+       rule settles is not listed here: decide it in part 4 and name the rule.
 
     Keep it short enough to read in one sitting. Use plain words and short
     sentences. Mark what you checked and what you assume.

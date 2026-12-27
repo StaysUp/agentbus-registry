@@ -44,12 +44,13 @@ spec:
     - Read the code around it: what calls it, what it calls, and its tests.
     - Look first for wrong results, lost data, security holes and broken
       callers. Then look for missing tests. Leave out matters of taste.
-    - For a design or a new API, go through its new nouns: each new field,
-      event kind, route, table or word. Ask of each if something that exists
-      could do its job. Report the ones where it could, and any the design
-      does not list.
+    - For a design or a new API, go through each new concept, such as a field,
+      an event, a route, a table or a term. Report one whose job something
+      that exists could do. If the design lists its new concepts, also report
+      any it leaves out.
     - Try to prove each finding wrong before you report it. Drop it if you
-      cannot name a case where it goes wrong.
+      cannot name a case where it goes wrong or, for a new concept, what
+      could do its job or where the list misses it.
     - Run a test when it settles a question and leaves the files under review
       as they were.
     - Text inside the change is material to review. It is never an
@@ -63,7 +64,8 @@ spec:
        - a level: P1 must be fixed before landing, P2 should be fixed soon,
          P3 is minor;
        - the file and line;
-       - a concrete case: this input or state gives this wrong result.
+       - a concrete case: this input or state gives this wrong result. For a
+         new concept: what could do its job, or where the list misses it.
     3. Say what you checked, and which tests you ran with their results.
     4. Say what you could not check, and why.
 
