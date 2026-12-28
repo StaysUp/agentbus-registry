@@ -50,7 +50,7 @@ inputs:
       description: What to ask it to do.
     session:
       type: string
-      description: "Optional. A session to continue, from an earlier ask's reply: one your session opened, or one below it. Its agent must be the one named in agent. Omit for a new session."
+      description: "Optional. A session to continue, from an earlier ask's reply: one you, or the work you asked for, opened. Its agent must be the one named in agent. Omit for a new session."
     report:
       type: string
       enum: [done, every, none]
