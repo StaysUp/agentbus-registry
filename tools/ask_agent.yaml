@@ -3,7 +3,9 @@ kind: tool
 version: 1
 title: Ask an agent
 description: |
-  Ask a saved AgentBus agent (from GET /api/v0/agents, any vendor) to do work.
+  Ask a saved AgentBus agent, of any vendor, to do work.
+
+  GET /api/v0/agents lists them.
 
   It starts a new session on that agent, in the place your turn runs in: the
   same folder, copy or, with no folder, scratch. When the agent's mode is
@@ -34,7 +36,8 @@ description: |
   work. If its agent is idle the message is its next turn; if it is working, the
   message is offered to its running turn as a note (steer offered, state
   pending) and runs as no turn of its own, and you hear back as before. You may
-  continue a session your session opened, or one below it; any other is refused.
+  continue a session you or the work you asked for opened, from any of your
+  sessions; any other is refused.
   Without session, each ask is a new session.
 inputs:
   type: object
