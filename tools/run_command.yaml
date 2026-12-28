@@ -10,6 +10,8 @@ description: |
   ended. A second command there waits for the first. Your session's next turns do
   not wait for it, except in a session with no folder. They may edit the files
   under it, so run a gate in a copy of them, or leave them alone until it ends.
+  In a copy, what it writes is recorded by the next turn after it, so an apply
+  takes it from then on.
 
   It runs with your key, and in the box when your turn does, but without your
   turn's token. It is refused, saying why, when it would get more than your turn
