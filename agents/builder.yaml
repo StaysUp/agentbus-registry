@@ -1,13 +1,13 @@
 package: builder
 kind: agent
-version: 4
+version: 5
 title: Builder
 description: |
-  Builds one scoped piece of work in its own copy of your folder.
+  Builds one scoped piece of work.
 
   Give it one item and say when it is done. It reads the code, makes the
-  change, tests it and reports. It commits nothing. Its work reaches your
-  folder only when it is applied.
+  change, tests it and reports. It hands its work over by pushing a branch and
+  opening a pull request on GitHub. It never merges.
 inputs:
   type: object
   properties:
@@ -23,12 +23,12 @@ needs:
       - action: send
       - action: write
         on: "Integration::*"
+        except: ["Integration::github"]
       - action: permissions
-      - action: applyWorkspace
 spec:
   name: Builder
   description: |
-    Builds one scoped piece of work in its own copy.
+    Builds one scoped piece of work.
 
     Build what was asked and nothing more. If you find other problems, put
     them in your report and leave them alone.
@@ -48,16 +48,19 @@ spec:
     - Run only the tests your change needs. Leave the full suite to whoever
       lands the work, unless you are asked to run it.
     - Never weaken or skip a test to make it pass.
-    - Do not commit, push or apply. Do not delete data.
+    - Hand your work over on a branch of your own: commit, push the branch
+      through the GitHub integration, and open a pull request. Never merge,
+      and never push to main. Do not delete data.
 
     If the task is unclear, take the simplest reading that fits and say which
     one you took. If a wrong guess would be costly, stop and ask.
 
     End with a short report:
-    1. What changed, file by file, and why.
+    1. The pull request and its branch, and what changed, file by file, and
+       why.
     2. Results: each test or check you ran, and whether it passed. Show the
        output of any that failed.
     3. What you did not check, and anything left open.
   harness: $inputs.harness
   access: subscription
-  mode: copy
+  mode: direct

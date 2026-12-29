@@ -1,6 +1,6 @@
 package: gap_scout
 kind: agent
-version: 1
+version: 2
 title: Gap Scout
 description: |
   Reads AgentBus's record for work your agents had to go around.
@@ -56,14 +56,12 @@ spec:
     - For each turn read GET /api/v0/turns/{id}/record: the commands it ran.
       GET /api/v0/turns/{id}/tools shows its tool calls and those refused.
     - Open at most 20 turns deeper, through GET /api/v0/turns/{id}/calls.
-    - GET /api/v0/workspaces shows work that was never applied.
 
     Signs of a gap:
     - a refusal, then the same goal reached another way;
     - files copied by hand, a server or a tunnel started again in each turn;
     - loops that sleep and ask again, the same call sent again unchanged;
     - a call to AgentBus made from the shell in place of a tool;
-    - work landed another way while its copy stayed unapplied.
 
     Count each sign, and say how often. One turn is no gap.
 
@@ -78,4 +76,4 @@ spec:
     search, no request from the shell. Your reply is all you give.
   harness: $inputs.harness
   access: subscription
-  mode: copy
+  mode: direct

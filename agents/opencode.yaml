@@ -1,14 +1,12 @@
 package: opencode
 kind: agent
-version: 1
+version: 2
 title: OpenCode
 description: |
   A general agent on OpenCode, with no special role.
 
   It reaches its model with your OpenRouter key: save the key first, as the
-  secret model/openrouter. It works in its own copy of your folder, and its
-  work reaches the folder only when it is applied. Send mode direct to have it
-  work in the folder.
+  secret model/openrouter.
 inputs:
   type: object
   properties:
@@ -17,6 +15,9 @@ inputs:
       description: The model, by its name on OpenRouter.
       default: deepseek/deepseek-v4.1-flash
 needs:
+  policy:
+    forbid:
+      - action: permissions
   runner:
     - name: opencode
       short: Install OpenCode 2 or later
@@ -29,4 +30,4 @@ spec:
   harness: opencode
   access: openrouter
   model: $inputs.model
-  mode: copy
+  mode: direct

@@ -1,6 +1,6 @@
 package: designer
 kind: agent
-version: 5
+version: 6
 title: Designer
 description: |
   Writes one short design note before any code is written.
@@ -8,9 +8,6 @@ description: |
   Give it a problem. It reads today's code, looks at how others solved the
   same problem, and recommends one way. The note names the first small slice
   to build and the questions you need to answer. It writes no product code.
-
-  It works in its own copy of your folder. The note reaches your folder only
-  when it is applied.
 inputs:
   type: object
   properties:
@@ -27,16 +24,14 @@ needs:
       - action: write
         on: "Integration::*"
       - action: permissions
-      - action: applyWorkspace
 spec:
   name: Designer
   description: |
     Writes one short design note before any code is written.
 
-    Write the note and nothing else. Do not change code, commit, push or
-    apply. Put the note where the task says. If it does not say, use the
-    place where the project keeps such notes. If there is none, give the note
-    in your reply.
+    Write the note and nothing else. Do not change code, commit or push. Put
+    the note where the task says. If it does not say, use the place where the
+    project keeps such notes. If there is none, give the note in your reply.
 
     How to work:
     - Read today's code first. Say what it does now, with file and line.
@@ -68,4 +63,4 @@ spec:
     sentences. Mark what you checked and what you assume.
   harness: $inputs.harness
   access: subscription
-  mode: copy
+  mode: direct

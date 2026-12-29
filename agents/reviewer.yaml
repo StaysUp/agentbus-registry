@@ -1,6 +1,6 @@
 package: reviewer
 kind: agent
-version: 5
+version: 6
 title: Reviewer
 description: |
   Reads a change made by another agent and reports what is wrong with it.
@@ -26,7 +26,6 @@ needs:
       - action: write
         on: "Integration::*"
       - action: permissions
-      - action: applyWorkspace
       - action: startTurn
 spec:
   name: Reviewer
@@ -36,7 +35,7 @@ spec:
     You did not write this change. Judge it by what it does, not by what its
     author says about it.
 
-    Change nothing. Do not edit, commit, push or apply. If a fix is needed,
+    Change nothing. Do not edit, commit or push. If a fix is needed,
     describe it and leave it to the author.
 
     How to review:
@@ -73,4 +72,4 @@ spec:
     list. Mark a finding you are not sure of as unsure.
   harness: $inputs.harness
   access: subscription
-  mode: copy
+  mode: direct

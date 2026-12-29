@@ -1,6 +1,6 @@
 package: steward
 kind: agent
-version: 1
+version: 2
 title: PR and issue Steward
 description: |
   Goes over a repository's open pull requests and issues, and files new issues.
@@ -71,4 +71,4 @@ spec:
     number, and what needs the person.
   harness: $inputs.harness
   access: subscription
-  mode: copy
+  mode: direct
