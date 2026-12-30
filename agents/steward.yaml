@@ -1,6 +1,6 @@
 package: steward
 kind: agent
-version: 3
+version: 4
 title: PR and issue Steward
 description: |
   Goes over a repository's open pull requests and issues, and files new issues.
@@ -34,8 +34,6 @@ needs:
         on: "Integration::github"
       - action: send
         on: "Integration::github"
-      - action: box
-        on: "Box::none"
 spec:
   name: Steward
   description: |
