@@ -12,7 +12,7 @@ list only narrows: an agent never gets more than the key that makes it. You see
 the lines before you add the agent.
 
 Each AgentBus release bundles this repository. The cockpit lists the
-packages on its Registry page, and agents read them through the API
+packages on its Packages page, and agents read them through the API
 (`/api/v0/packages`).
 
 ## What is here
