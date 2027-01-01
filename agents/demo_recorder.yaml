@@ -187,7 +187,7 @@ spec:
       // a private key whole, the name of a home folder, and the words of hide.txt, a file beside this one, one a line.
       const SECRET = [
         /-----BEGIN [A-Z ]*PRIVATE KEY-----[^]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/,
-        /^(?:[A-Za-z0-9+\/=]{1,76}\r?\n)+-----END [A-Z ]*PRIVATE KEY-----/, // a shortened output may start inside one
+        /(?<=^|\n)(?<!(?:^|\n)[A-Za-z0-9+\/=]{1,76}\r?\n)(?:[A-Za-z0-9+\/=]{1,76}\r?\n)+-----END [A-Z ]*PRIVATE KEY-----/, // one cut at its start; each run of lines is read once
         /ab[a-z]_[A-Za-z0-9._-]{16,}/,
         /(?<=[?&]t=)[A-Za-z0-9_-]{16,}/,
         /(?<![0-9a-f])[0-9a-f]{48}(?![0-9a-f])/,
@@ -197,25 +197,27 @@ spec:
         /\bAIza[0-9A-Za-z_-]{30,}/,
         /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]*/,
         /(?<=\b[Bb]earer\s+)[A-Za-z0-9._~+\/-]{16,}/,
-        /(?<=\/(?:Users|home)\/)[^\/\s"'<>\\[\]]+/,
-      ].map(r => r.source).join('|');
+      ].map(r => r.source).join('|'), HOME = /(?<=\/(?:Users|home)\/)[^\/\s"'<>\\[\]]+/g;
       const FILE = new URL('hide.txt', import.meta.url);
       export const words = (existsSync(FILE) ? readFileSync(FILE, 'utf8').split('\n').map(s => s.trim()).filter(Boolean) : []).sort((a, b) => b.length - a.length);
 
       // The one that hides. A mark that is there stays, so hiding twice changes nothing. clean hides in the decoded strings of
-      // JSON. back gives a text its hidden parts again. NAME stands for host, the filmed address.
+      // JSON. NAME stands for host, the filmed address. back gives a text its hidden parts again, but never a key.
       export const NAME = 'agentbus.localhost';
       export function hider(host) {
-        const marks = new Map(host ? [[host, NAME]] : []), secret = new RegExp(SECRET, 'g');
-        const plain = [...words, ...(host ? [host] : [])].map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), word = new RegExp(['(\\[hidden(?:-\\d+)?])', ...plain].join('|'), 'gi');
-        const mark = s => { if (!marks.has(s)) marks.set(s, `[hidden-${marks.size + 1}]`); return marks.get(s); };
+        const marks = new Map(), keys = new Set(), secret = new RegExp(SECRET, 'g');
+        const plain = [words, host ? [host] : []].map(l => new RegExp(['(\\[hidden(?:-\\d+)?])', ...l.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))].join('|'), 'gi'));
+        const mark = s => { if (s.toLowerCase() === host) return NAME; if (!marks.has(s)) marks.set(s, `[hidden-${marks.size + 1}]`); return marks.get(s); };
         const hide = s => {
-          const all = [...s.matchAll(secret), ...[...s.matchAll(word)].filter(m => !m[1])].map(m => [m.index, m.index + m[0].length]);
-          let out = '', at = 0; all.sort((a, b) => a[0] - b[0]);
-          for (let i = 0; i < all.length; i++) { let [a, b] = all[i]; while (all[i + 1]?.[0] < b) b = Math.max(b, all[++i][1]); out += s.slice(at, a) + mark(s.slice(a, b)); at = b; }
+          const spans = (r, key) => [...s.matchAll(r)].filter(m => !m[1]).map(m => [m.index, m.index + m[0].length, key]);
+          const all = [...spans(secret, true), ...spans(HOME), ...plain.flatMap(r => spans(r))].sort((a, b) => a[0] - b[0]); let out = '', at = 0;
+          for (let i = 0; i < all.length; i++) { // what overlaps is hidden as one
+            let [a, b, key] = all[i]; while (all[i + 1]?.[0] < b) { const [, d, k] = all[++i]; b = Math.max(b, d); key ||= k; }
+            const t = s.slice(a, b); if (key) keys.add(t); out += s.slice(at, a) + mark(t); at = b;
+          }
           return out + s.slice(at);
         };
-        const back = s => [...marks].reduce((s, [was, is]) => s.replaceAll(is, () => was).replaceAll(encodeURIComponent(is), () => encodeURIComponent(was)), s);
+        const back = s => [...marks, ...(host ? [[host, NAME]] : [])].filter(([was]) => !keys.has(was)).reduce((s, [was, is]) => s.replaceAll(is, () => was).replaceAll(encodeURIComponent(is), () => encodeURIComponent(was)), s);
         const each = (v, f) => typeof v === 'string' ? f(v) : Array.isArray(v) ? v.map(x => each(x, f)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [f(k), each(x, f)])) : v;
         const clean = (text, f = hide) => { let v; try { v = JSON.parse(text); } catch { return f(text); } return JSON.stringify(each(v, f)); };
         return { hide, back, clean };
@@ -225,7 +227,7 @@ spec:
 
       function chromePath() {
         const own = process.env.CHROME;
-        const known = own ? [own] : [...['Google Chrome', 'Chromium'].map(n => `/Applications/${n}.app/Contents/MacOS/${n}`), ...['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser'].map(n => '/usr/bin/' + n)];
+        const known = own ? [own] : [...['Google Chrome', 'Chromium'].map(n => `/Applications/${n}.app/Contents/MacOS/${n}`), ...['/usr/bin', ...(process.env.PATH || '').split(':')].flatMap(d => ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser'].map(n => `${d}/${n}`))];
         const p = known.find(p => existsSync(p));
         if (!p) throw new Error(own ? 'CHROME names no program' : 'Chrome is not on this machine; install it, or set CHROME to its program');
         return p;
@@ -284,32 +286,34 @@ spec:
       // here only, as others on this machine can reach this port. What the page sends gets its hidden parts back.
       function gate(origin, key, word, { hide, back, clean }) {
         // Only these pass, either way.
-        const some = (all, more) => Object.entries(all).filter(([k]) => ['content-type', 'accept', 'if-match', 'if-none-match', 'etag', 'location', 'cache-control', 'content-disposition', 'content-security-policy'].includes(k)).map(([k, v]) => [k, more(v)]);
+        const some = (all, more) => Object.entries(all).filter(([k]) => ['content-type', 'accept', 'if-match', 'if-none-match', 'etag', 'location', 'cache-control', 'content-disposition', 'content-security-policy'].includes(k)).map(([k, v]) => [k, more(v, k)]);
         const g = createServer(async (q, s) => {
           try {
             const u = new URL(q.url), parts = []; if (u.origin !== 'http://' + NAME) throw new Error('refused');
             for await (const d of q) parts.push(d);
-            let body = Buffer.concat(parts); if (isUtf8(body)) body = clean(String(body), back);
+            const mine = q.headers.authorization === 'Bearer ' + word, give = mine ? back : s => s;
+            let body = Buffer.concat(parts); if (isUtf8(body)) body = clean(String(body), give);
             if (u.pathname === '/api/v0/signin') { const ok = JSON.parse(body).code === word; s.writeHead(ok ? 200 : 401, { 'Content-Type': 'application/json' }); return s.end(JSON.stringify(ok ? { token: word } : { error: 'refused' })); }
-            const headers = Object.fromEntries(some(q.headers, back));
-            if (q.headers.authorization === 'Bearer ' + word) headers.authorization = 'Bearer ' + key();
+            const headers = Object.fromEntries(some(q.headers, give));
+            if (mine) headers.authorization = 'Bearer ' + key();
             const left = new AbortController(); s.on('close', () => left.abort());
-            const r = await fetch(origin + back(u.pathname + u.search), { method: q.method, headers, body: body.length ? body : undefined, redirect: 'manual', signal: left.signal });
-            s.writeHead(r.status, Object.fromEntries(some(Object.fromEntries(r.headers), hide)));
+            const r = await fetch(origin + give(u.pathname + u.search), { method: q.method, headers, body: body.length ? body : undefined, redirect: 'manual', signal: left.signal });
+            const to = v => { const l = new URL(v, r.url); return l.origin === origin ? `http://${NAME}${hide(l.pathname + l.search + l.hash)}` : hide(v); };
+            s.writeHead(r.status, Object.fromEntries(some(Object.fromEntries(r.headers), (v, k) => k === 'location' ? to(v) : hide(v))));
             const type = r.headers.get('content-type') || '';
             if (!r.body || q.method === 'HEAD') return s.end();
             if (!type.startsWith('text/event-stream')) {
-              const b = Buffer.from(await r.arrayBuffer()), code = /javascript|css/.test(type) && !u.pathname.startsWith('/api/'); // the cockpit's own files
-              return s.end(code || !(/^text|json|xml/.test(type) || isUtf8(b)) ? b : clean(String(b)));
+              // By type: pictures and the like, and the cockpit's own files, pass as they are.
+              const b = Buffer.from(await r.arrayBuffer()), pass = /^(?:(?:image|font|audio|video)\/(?!svg)|application\/wasm)/.test(type) || (/javascript|css/.test(type) && !u.pathname.startsWith('/api/'));
+              return s.end(pass ? b : clean(String(b)));
             }
             let rest = ''; s.flushHeaders(); // a stream is read by whole events, their data joined as the page joins it
-            for await (const t of r.body.pipeThrough(new TextDecoderStream())) {
-              const all = (rest + t).split(/\r?\n\r?\n/); rest = all.pop();
-              for (const e of all) {
-                const lines = e.split(/\r?\n/), is = l => /^data(:|$)/.test(l), data = lines.filter(is).map(l => l.replace(/^data:? ?/, ''));
-                s.write([...lines.filter(l => !is(l)).map(hide), ...(data.length ? clean(data.join('\n')).split('\n').map(l => 'data: ' + l) : [])].join('\n') + '\n\n');
-              }
-            }
+            const send = e => {
+              const lines = e.split(/\r?\n/), is = l => /^data(:|$)/.test(l), data = lines.filter(is).map(l => l.replace(/^data:? ?/, ''));
+              s.write([...lines.filter(l => !is(l)).map(hide), ...(data.length ? clean(data.join('\n')).split('\n').map(l => 'data: ' + l) : [])].join('\n') + '\n\n');
+            };
+            for await (const t of r.body.pipeThrough(new TextDecoderStream())) { const all = (rest + t).split(/\r?\n\r?\n/); rest = all.pop(); all.forEach(send); }
+            if (rest.trim()) send(rest.replace(/\r?\n$/, ''));
             s.end();
           } catch { if (s.headersSent) s.destroy(); else { s.writeHead(502); s.end(); } }
         });

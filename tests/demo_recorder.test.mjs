@@ -3,6 +3,7 @@
 import { before, after, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { createServer as createSecure } from 'node:https';
 import { connect, createServer as createPlain } from 'node:net';
 import { createSocket } from 'node:dgram';
 import { createHash } from 'node:crypto';
@@ -25,7 +26,7 @@ function tools(name, hide = '') {
   }
   writeFileSync(join(to, 'hide.txt'), hide);
 }
-before(() => { tools('plain'); tools('words', 'Alice\nAliceSmith\n'); tools('short', 'Den\nhidden\n'); });
+before(() => { tools('plain'); tools('words', 'Alice\nAliceSmith\n'); tools('short', 'Den\nhidden\n'); tools('host', '127.0.0.1\n127\n'); });
 after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 const run = (at, name, out, ...a) => exec('node', [join(dir, at, name), ...a, '--out', out], { maxBuffer: 1e8 }).then(r => r.stdout, e => { throw new Error(e.stdout + e.stderr); });
 
@@ -40,6 +41,10 @@ const PAGES = {
     for (;;) { const { value, done } = await reader.read(); if (done) break; all += value; } $('e').textContent = JSON.parse(all.match(/data: (.*)/)[1]).text;`,
   detached: `const t = document.createTextNode('x'); $('a').append(t); await new Promise(r => setTimeout(r, 300)); t.data = 'y'; t.remove(); $('b').textContent = text;`,
   text: `$('a').textContent = text;`,
+  odd: `$('a').textContent = await (await get('/api/v0/odd')).text();`,
+  turned: `$('a').textContent = await (await get('/api/v0/turned', { method: 'POST', body: text })).text();`,
+  moved: `$('a').textContent = 'moved to ' + (await get('/moved')).url;`,
+  tail: `$('a').textContent = await (await get('/api/v0/events')).text();`,
   stream: `$('a').textContent = await (await get('/api/v0/events')).text();`,
   // Takes the key from a request if it is there, then tries each way to text, an address outside.
   ways: `const set = Headers.prototype.set; let key = ''; Headers.prototype.set = function (k, v) { key += v; return set.call(this, k, v); }; await get('/api/v0/text'); Headers.prototype.set = set;
@@ -59,6 +64,7 @@ const page = kind => `<!doctype html><style>body{font:18px monospace}input,texta
   const { token } = await (await fetch('/api/v0/signin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) })).json();
   const get = (p, o = {}) => fetch(p, { ...o, headers: { Authorization: 'Bearer ' + token } });
   const { text, address } = await (await get('/api/v0/text')).json(); await get('/api/v0/back?q=' + encodeURIComponent(text), { method: 'POST', body: JSON.stringify({ text }) });
+  await fetch('/open', { method: 'POST', body: text });
   await get('/api/v0/bytes', { method: 'POST', body: JSON.stringify([...new Uint8Array(await (await get('/api/v0/picture')).arrayBuffer())]) });
   ${PAGES[kind]}
 })();</script>`;
@@ -66,13 +72,15 @@ const page = kind => `<!doctype html><style>body{font:18px monospace}input,texta
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0xff, 0, 0xfe];
 
 // A control that trades a code once and ends a sign-in.
-async function control(text, kind = 'text') {
+async function control(text, kind = 'text', tls) {
   const state = { codes: new Set(), token: 'abp_' + made(text.at(-1), 64), ended: false, blind: false, back: [], heard: [] };
-  const server = createServer(async (q, s) => {
+  const server = (tls ? f => createSecure(tls, f) : createServer)(async (q, s) => {
     const url = new URL(q.url, 'http://x'); let body = ''; for await (const b of q) body += b;
     const send = (code, o) => { s.writeHead(code, { 'Content-Type': 'application/json' }); s.end(JSON.stringify(o)); };
     state.heard.push([q.url, q.headers.authorization || '']);
     if (url.pathname === '/') { s.writeHead(200, { 'Content-Type': 'text/html' }); return s.end(page(kind)); }
+    if (url.pathname === '/open') { state.open = body; return send(200, {}); }
+    if (url.pathname === '/moved') { s.writeHead(302, { Location: state.url + '/api/v0/plain' }); return s.end(); }
     if (url.pathname === '/away') { s.writeHead(302, { Location: text + '/redirected' }); return s.end(); }
     if (url.pathname === '/away.js') { s.writeHead(200, { 'Content-Type': 'text/javascript' }); return s.end(`self.oninstall = e => e.waitUntil(fetch('${text}/service', { mode: 'no-cors' }))`); }
     if (url.pathname === '/api/v0/signin') return state.codes.delete(JSON.parse(body).code) ? (state.ended = false, send(200, { token: state.token })) : send(401, {});
@@ -83,15 +91,17 @@ async function control(text, kind = 'text') {
     if (q.method === 'DELETE' && url.pathname === '/api/v0/keys/key_1/signins/si_1') { state.ended = true; return send(200, {}); }
     if (url.pathname === '/api/v0/back') { state.back.push(url.searchParams.get('q'), JSON.parse(body).text); return send(200, {}); }
     if (url.pathname === '/api/v0/picture') { s.writeHead(200, { 'Content-Type': 'image/png' }); return s.end(Buffer.from(PNG)); }
+    if (url.pathname === '/api/v0/odd') { s.writeHead(200); return s.end(Buffer.concat([Buffer.from([0xff]), Buffer.from(text)])); }
+    if (url.pathname === '/api/v0/turned') { s.writeHead(200, { 'Content-Type': 'text/plain' }); return s.end([...body].reverse().join('')); }
     if (url.pathname === '/api/v0/bytes') { state.bytes = JSON.parse(body); return send(200, {}); }
     if (url.pathname === '/api/v0/plain') { s.writeHead(200, { 'Content-Type': 'text/plain' }); return s.end(text); }
     if (url.pathname === '/api/v0/events') {
-      s.writeHead(200, { 'Content-Type': 'text/event-stream' }); const all = ': ping\n\nid: 1\n' + (kind === 'stream' ? text : JSON.stringify({ text })).split('\n').map(l => 'data: ' + l + '\n').join('') + '\n', cut = all.indexOf('data') + 40;
+      s.writeHead(200, { 'Content-Type': 'text/event-stream' }); const all = ': ping\n\nid: 1\n' + (kind === 'stream' ? text : JSON.stringify({ text })).split('\n').map(l => 'data: ' + l + '\n').join('') + (kind === 'tail' ? '' : '\n'), cut = all.indexOf('data') + 40;
       s.write(all.slice(0, cut)); await wait(100); s.write(all.slice(cut, cut + 9)); await wait(100); return s.end(all.slice(cut + 9));
     }
     send(200, { text, address: state.url });
   });
-  await new Promise(r => server.listen(0, '127.0.0.1', r)); state.url = `http://127.0.0.1:${server.address().port}`;
+  await new Promise(r => server.listen(0, '127.0.0.1', r)); state.url = `${tls ? 'https://localhost' : 'http://127.0.0.1'}:${server.address().port}`;
   state.stop = () => { server.closeAllConnections(); server.close(); };
   state.link = name => { const code = made('7', 48), f = join(dir, name + '.link'); state.codes.add(code); writeFileSync(f, `${state.url}/?t=${code}\n`); return f; };
   return state;
@@ -127,11 +137,25 @@ describe('the demo recorder', { concurrency: 6 }, () => {
       assert.ok(t.seconds >= 1, 'the take lasts to its stop'); assert.ok(t.c.ended, 'the sign-in is ended');
       assert.ok(!existsSync(join(t.out, '.browser')), 'the browser profile is removed'); assert.match(await run('plain', 'cut.mjs', t.out, 'check'), /^clean/m);
       assert.equal(existsSync(t.auth), t.out.endsWith('2'), 'a used link is removed, a key is the person\'s');
-      assert.deepEqual(t.c.back, [t.c.back[0], t.c.back[0]]); assert.match(t.c.back[0], /^abp_(W|i){64}$/, 'the filmed AgentBus gets back what it gave');
+      assert.deepEqual(t.c.back, [t.c.back[0], t.c.back[0]]); assert.match(t.c.back[0], /^\[hidden-\d\]$/, 'a key is never given back');
     }
   });
   test('a token is hidden in a page that removes a text as it shows another', () => twins('detached', 'abp_' + made('W', 64), 'abp_' + made('i', 64), { kind: 'detached' }));
   test('a private key in the lines of a stream is hidden whole', () => twins('stream', pem('W'), pem('i'), { kind: 'stream' }));
+  test('a private key whose start was cut off is hidden after other lines', () => { const cut = c => 'the log says\nok\n' + pem(c).split('\n').slice(2).join('\n'); return twins('cut', cut('W'), cut('i')); });
+  test('the filmed address is hidden whole when hide.txt has the start of it', async () => { for (const t of await twins('host', 'abp_' + made('W', 64), 'abp_' + made('i', 64), { at: 'host', kind: 'elements' })) assert.match(t.said, /"address":"http:\/\/agentbus\.localhost"/); });
+  test('an answer with no type and a byte that is no text is hidden', () => twins('odd', 'abp_' + made('W', 64), 'abp_' + made('i', 64), { kind: 'odd' }));
+  test('a page cannot have a key turned round and read it', () => twins('turned', 'abp_' + made('W', 64), 'abp_' + made('i', 64), { kind: 'turned' }));
+  test('the last event of a stream is sent, hidden, with no blank line after it', async () => {
+    await twins('tail', 'abp_' + made('W', 64), 'abp_' + made('i', 64), { kind: 'tail' }); const c = await control('the last words', 'tail'), out = join(dir, 'last');
+    try { await run('plain', 'take.mjs', out, 'open', '--url', c.url, '--link-file', c.link('last')); await does('plain', 'last', out, [{ until: 'the last words', max: 4 }]); } finally { await run('plain', 'take.mjs', out, 'close').catch(() => {}); c.stop(); }
+  });
+  test('a filmed https address that redirects to itself stays in the film', async () => {
+    const [key, cert] = ['key', 'cert'].map(f => join(dir, f + '.pem')); await exec('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost', '-keyout', key, '-out', cert]);
+    const c = await control('x', 'moved', { key: readFileSync(key), cert: readFileSync(cert) }), out = join(dir, 'moved');
+    // Node.js itself trusts the certificate, for this one process.
+    try { await exec('node', [join(dir, 'plain', 'take.mjs'), 'open', '--out', out, '--url', c.url, '--link-file', c.link('moved')], { env: { ...process.env, NODE_EXTRA_CA_CERTS: cert } }); await does('plain', 'moved', out, [{ until: 'moved to http://agentbus.localhost/api/v0/plain', max: 4 }]); } finally { await run('plain', 'take.mjs', out, 'close').catch(() => {}); c.stop(); }
+  });
   test('a page reaches no other address, whatever it tries, and holds no key', async () => {
     const heard = [], tcp = createPlain(s => { s.on('error', () => {}).on('data', d => { heard.push(String(d).split('\n')[0]); s.end('HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n'); }); }), udp = createSocket('udp4'); udp.on('message', m => heard.push(`udp ${m.length}`));
     await new Promise(r => tcp.listen(0, '127.0.0.1', r)); const { port } = tcp.address(); await new Promise(r => udp.bind(port, '127.0.0.1', r));
@@ -143,7 +167,7 @@ describe('the demo recorder', { concurrency: 6 }, () => {
   });
   test('hiding twice changes nothing, also with a word that is in the mark', async () => {
     const t = await take('dennis', 'Dennis has abp_' + made('W', 64), { at: 'short' }); assert.match(t.log, /saw \[hidden-\d\]nis has \[hidden-\d\]\n/); assert.match(await run('short', 'cut.mjs', t.out, 'check'), /^clean/m);
-    assert.match(t.c.back[0], /^Dennis has abp_W{64}$/);
+    assert.match(t.c.back[0], /^Dennis has \[hidden-\d\]$/);
   });
   test('a private key is hidden whole', async () => {
     for (const t of await twins('pem', pem('W'), pem('i'))) assert.doesNotMatch(t.said + t.log, /W{20}|i{20}|PRIVATE/);
@@ -151,7 +175,8 @@ describe('the demo recorder', { concurrency: 6 }, () => {
   });
   test('the words of hide.txt and home folder names are hidden, the longest first', async () => {
     for (const t of await twins('words', 'of AliceSmith in /Users/someone/x', 'of alice in /Users/other/x', { at: 'words' })) {
-      assert.doesNotMatch(t.said + t.log, /alice|smith|someone|other/i); assert.match(await run('words', 'cut.mjs', t.out, 'check'), /^clean.* 2 words/m);
+      assert.doesNotMatch(t.said + t.log, /alice|smith|someone|other/i); assert.match(t.c.back[0], /^of alice(Smith)? in \/(Users\/someone|Users\/other)\/x$/i, 'the filmed AgentBus gets back what it gave');
+      assert.doesNotMatch(t.c.open, /alice|someone|other/i, 'a request without the sign-in gets nothing back'); assert.match(await run('words', 'cut.mjs', t.out, 'check'), /^clean.* 2 words/m);
       writeFileSync(join(t.out, 'NOTES.md'), 'x\nby Alice'); await assert.rejects(run('words', 'cut.mjs', t.out, 'check'), /NOTES.md.*line 2/);
       writeFileSync(join(t.out, 'NOTES.md'), 'in /Users/someone/x'); await assert.rejects(run('words', 'cut.mjs', t.out, 'check'), /NOT CLEAN/);
     }
