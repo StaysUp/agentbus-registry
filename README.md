@@ -31,6 +31,9 @@ packages on its Packages page, and agents read them through the API
    name, such as `agents/reviewer.yaml`.
 3. Open a pull request. Say what the package is for.
 
+A package that carries programs has a test in `tests/`. Demo Recorder's needs
+Chrome, ffmpeg and Node.js 22: `node --test tests/demo_recorder.test.mjs`.
+
 A maintainer reviews it, and it ships in the next AgentBus release.
 
 ## Licence
