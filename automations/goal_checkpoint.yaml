@@ -1,0 +1,43 @@
+package: goal_checkpoint
+kind: automation
+version: 1
+title: Goal checkpoint
+description: |
+  Prepare a manual goal review using the exact recorded turn the person chose.
+  An ended turn is not proof that an objective is met. Compare the evidence
+  with the goal and decide yourself whether to continue, change or stop.
+  This package reads that turn once; it does not ask an agent, schedule anything,
+  or act on the result. Choose a session and turn whose prompt and reply may
+  be retained in this automation's run. Read the run only within its key policy.
+inputs:
+  type: object
+  properties:
+    objective:
+      type: string
+      description: The human's goal and acceptance criteria.
+    session:
+      type: string
+      description: The exact authorized session id of the evidence turn.
+    turn:
+      type: string
+      description: The exact turn id in that session to review.
+  required: [objective, session, turn]
+on:
+  call: {}
+steps:
+  - id: evidence
+    uses: call_api
+    with:
+      method: GET
+      path: "/api/v0/turns/{inputs.turn}?session={inputs.session}"
+outputs:
+  checkpoint: |
+    Objective (person supplied):
+    {inputs.objective}
+
+    Recorded turn (not independently verified task completion):
+    {steps.evidence.result}
+
+    Human decision: compare every acceptance criterion with the evidence.
+    Continue, revise or stop yourself. If the source turn is still working,
+    failed, canceled, unavailable, or insufficient, withhold completion.
