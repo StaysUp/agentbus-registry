@@ -42,8 +42,20 @@ description: |
   git: the remote is
   $AGENTBUS_URL/api/v0/integrations/github/git/<owner>/<repo>.git. A turn has
   AGENTBUS_URL in its environment, and its own AgentBus token too: git sends
-  that one as a bearer token, in http.extraHeader. The guide,
-  GET /docs/llms.txt, has the whole command.
+  that one as a bearer token, in http.extraHeader. Push to a new agent/*
+  branch, unless you were asked for another:
+
+    git -c http.extraHeader="Authorization: Bearer $AGENTBUS_TOKEN" \
+      -c push.negotiate=true push \
+      "$AGENTBUS_URL/api/v0/integrations/github/git/<owner>/<repo>.git" \
+      HEAD:refs/heads/agent/<name>
+
+  Fetch the base branch the same way before you push, again if it may have
+  moved since you cloned. After the base moved, a clone made with --depth
+  shares no commit that git knows of with GitHub, so git sends all it holds:
+  minutes with no output, which is not a hang. push.negotiate has git first
+  find the commits both sides have. That was measured over a local remote, not
+  yet through GitHub.
 
   Control adds the GitHub token to each call and gives it to no turn. It
   passes git's bytes on unread, and GitHub's answer back, so a refused push
