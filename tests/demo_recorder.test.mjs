@@ -1,142 +1,199 @@
 // Tests the tools agents/demo_recorder.yaml carries, as its agent gets them: node --test tests/demo_recorder.test.mjs
 // It needs Chrome, ffmpeg and Node.js 22. The AgentBus it films is a small stand-in with made-up secrets.
-import { test, before, after } from 'node:test';
+import { before, after, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const exec = promisify(execFile);
 const dir = mkdtempSync(join(tmpdir(), 'demo-recorder-test-'));
-const made = (c, n) => c.repeat(n);
+const made = (c, n) => c.repeat(n), wait = ms => new Promise(r => setTimeout(r, ms));
 
-before(() => {
-  let file;
+// The tools, in a folder of their own, with the words to hide beside them.
+function tools(name, hide = '') {
+  const to = join(dir, name); mkdirSync(to); let file;
   for (const line of readFileSync(new URL('../agents/demo_recorder.yaml', import.meta.url), 'utf8').split('\n')) {
     const m = line.match(/^ {4}demo\/(\w+\.mjs)\.md: \|$/);
-    if (m) { file = join(dir, m[1]); writeFileSync(file, ''); } else if (file) writeFileSync(file, line.slice(6) + '\n', { flag: 'a' });
+    if (m) { file = join(to, m[1]); writeFileSync(file, ''); } else if (/^ {0,5}\S/.test(line)) file = undefined; else if (file) writeFileSync(file, line.slice(6) + '\n', { flag: 'a' });
   }
-});
-after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(to, 'hide.txt'), hide);
+}
+before(() => { tools('plain'); tools('words', 'Alice\nAliceSmith\n'); });
+after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+const run = (at, name, out, ...a) => exec('node', [join(dir, at, name), ...a, '--out', out], { maxBuffer: 1e8 }).then(r => r.stdout, e => { throw new Error(e.stdout + e.stderr); });
 
-// A control that trades a code once. Its page shows text in every way a page can come to show it.
-function control(text) {
-  const state = { codes: new Set(), token: 'abp_' + made(text.at(-1), 64), ended: false };
-  const page = `<!doctype html><title>x</title><style>body{font:24px monospace}input,textarea{width:1500px;font:20px monospace}</style><div id=a></div><input id=i aria-label=Field><textarea id=x></textarea><button onclick="document.getElementById('a').textContent='pressed'">Press me</button>
-<script>
-const text = ${JSON.stringify(text)}, $ = id => document.getElementById(id), wait = ms => new Promise(r => setTimeout(r, ms));
-(async () => {
-  const code = new URLSearchParams(location.search).get('t'); history.replaceState(null, '', '/');
-  const r = await fetch('/api/v0/signin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
-  const { token } = await r.json(); await fetch('/api/v0/agents', { headers: { Authorization: 'Bearer ' + token } });
-  for (;;) {
-    $('a').textContent = 'whole: ' + text; await wait(250);
-    $('a').innerHTML = 'split: <b>' + text.slice(0, 7) + '</b><i>' + text.slice(7) + '</i> end'; await wait(250);
-    $('a').innerHTML = '<p>grows: </p>'; await wait(50); $('a').firstChild.firstChild.data = 'grows: ' + text; await wait(250);
-    $('a').textContent = ''; $('i').value = text; await wait(250); $('i').value = ''; $('x').value = text; await wait(250); $('x').value = '';
-  }
-})();
-</script>`;
+// The page shows the text it fetches in the ways a page can show one: whole, in parts, in fields, in a shadow root, in a
+// field set as the frame is drawn, from a stream cut inside it. 'detached' changes one text and removes it, then shows.
+const PAGES = {
+  elements: `$('a').textContent = text; $('b').innerHTML = '<b></b><i></i>'; $('b').firstChild.textContent = text.slice(0, 7); $('b').lastChild.textContent = text.slice(7);
+    $('h').attachShadow({ mode: 'open' }).textContent = text; $('i').placeholder = text; $('x').value = text; $('s').innerHTML = '<option></option>'; $('s').options[0].textContent = text;
+    $('t').textContent = token; $('p').textContent = await (await get('/api/v0/plain')).text();
+    setInterval(() => requestAnimationFrame(() => { $('r').value = $('r').value ? '' : text; }), 150);
+    const reader = (await get('/api/v0/events')).body.pipeThrough(new TextDecoderStream()).getReader(); let all = '';
+    for (;;) { const { value, done } = await reader.read(); if (done) break; all += value; } $('e').textContent = JSON.parse(all.match(/data: (.*)/)[1]).text;`,
+  detached: `const t = document.createTextNode('x'); $('a').append(t); await new Promise(r => setTimeout(r, 300)); t.data = 'y'; t.remove(); $('b').textContent = text;`,
+  text: `$('a').textContent = text;`,
+};
+const page = kind => `<!doctype html><style>body{font:18px monospace}input,textarea,select{width:1500px;font:18px monospace}pre{font:12px monospace}</style>
+<pre id=a></pre><pre id=b></pre><div id=h></div><input id=i aria-label=Field><textarea id=x rows=3></textarea><select id=s></select><input id=r><p id=t></p><p id=p></p><p id=e></p>
+<input id=f aria-label=Box><button onclick="document.getElementById('o').textContent='pressed '+document.getElementById('f').value">Press me</button><p id=o></p><div style="height:3000px"></div>
+<script>(async () => {
+  const $ = id => document.getElementById(id), code = new URLSearchParams(location.search).get('t'); history.replaceState(null, '', '/');
+  const { token } = await (await fetch('/api/v0/signin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) })).json();
+  const get = (p, o = {}) => fetch(p, { ...o, headers: { Authorization: 'Bearer ' + token } });
+  const { text } = await (await get('/api/v0/text')).json(); await get('/api/v0/back?q=' + encodeURIComponent(text), { method: 'POST', body: JSON.stringify({ text }) });
+  ${PAGES[kind]}
+})();</script>`;
+
+// A control that trades a code once and ends a sign-in.
+async function control(text, kind = 'text') {
+  const state = { codes: new Set(), token: 'abp_' + made(text.at(-1), 64), ended: false, back: [], heard: [] };
   const server = createServer(async (q, s) => {
     const url = new URL(q.url, 'http://x'); let body = ''; for await (const b of q) body += b;
     const send = (code, o) => { s.writeHead(code, { 'Content-Type': 'application/json' }); s.end(JSON.stringify(o)); };
-    const signed = q.headers.authorization === 'Bearer ' + state.token;
-    if (url.pathname === '/') { s.writeHead(200, { 'Content-Type': 'text/html' }); return s.end(page); }
-    if (url.pathname === '/api/v0/signin') return state.codes.delete(JSON.parse(body).code) ? send(200, { token: state.token }) : send(401, {});
+    state.heard.push([q.url, q.headers.authorization || '']);
+    if (url.pathname === '/') { s.writeHead(200, { 'Content-Type': 'text/html' }); return s.end(page(kind)); }
+    if (url.pathname === '/api/v0/signin') return state.codes.delete(JSON.parse(body).code) ? (state.ended = false, send(200, { token: state.token })) : send(401, {});
     if (url.pathname === '/api/v0/signin/codes' && q.headers.authorization === 'Bearer abp_' + made('k', 64)) { const c = made('9', 48); state.codes.add(c); return send(200, { code: c }); }
-    if (!signed) return send(401, {});
-    if (url.pathname === '/api/v0/keys/me') return send(200, { id: 'key_1', signin: { id: 'sin_1' } });
-    if (q.method === 'DELETE' && url.pathname === '/api/v0/keys/key_1/signins/sin_1') { state.ended = true; return send(200, {}); }
-    send(200, { echo: state.token });
+    if (state.ended || q.headers.authorization !== 'Bearer ' + state.token) return send(401, {});
+    if (url.pathname === '/api/v0/keys/me') return send(200, { id: 'key_1', signin: { id: 'si_1' } });
+    if (q.method === 'DELETE' && url.pathname === '/api/v0/keys/key_1/signins/si_1') { state.ended = true; return send(200, {}); }
+    if (url.pathname === '/api/v0/back') { state.back.push(url.searchParams.get('q'), JSON.parse(body).text); return send(200, {}); }
+    if (url.pathname === '/api/v0/plain') { s.writeHead(200, { 'Content-Type': 'text/plain' }); return s.end(text); }
+    if (url.pathname === '/api/v0/events') {
+      s.writeHead(200, { 'Content-Type': 'text/event-stream' }); const all = ': ping\n\nid: 1\ndata: ' + JSON.stringify({ text }) + '\n\n', cut = all.indexOf('data') + 40;
+      s.write(all.slice(0, cut)); await wait(100); s.write(all.slice(cut, cut + 9)); await wait(100); return s.end(all.slice(cut + 9));
+    }
+    send(200, { text });
   });
-  return new Promise(r => server.listen(0, '127.0.0.1', () => r(Object.assign(state, { server, url: `http://127.0.0.1:${server.address().port}` }))));
+  await new Promise(r => server.listen(0, '127.0.0.1', r)); state.url = `http://127.0.0.1:${server.address().port}`;
+  state.stop = () => { server.closeAllConnections(); server.close(); };
+  state.link = name => { const code = made('7', 48), f = join(dir, name + '.link'); state.codes.add(code); writeFileSync(f, `${state.url}/?t=${code}\n`); return f; };
+  return state;
 }
+const does = (at, name, out, steps) => { const f = join(dir, name + '.json'); writeFileSync(f, JSON.stringify(steps)); return run(at, 'take.mjs', out, 'do', f); };
 
-const tool = (name, out, ...a) => exec('node', [join(dir, name), ...a, '--out', out], { maxBuffer: 1e8 }).then(r => r.stdout, e => { throw new Error(e.stdout + e.stderr); });
-
-// One take of a page that shows text, signed in with a link or with a key. Returns what is left.
-async function take(name, text, withKey) {
-  const c = await control(text); const out = join(dir, name); const auth = join(dir, name + '.auth'); let said = '';
-  const code = made('7', 48); c.codes.add(code);
-  writeFileSync(auth, withKey ? 'abp_' + made('k', 64) : `${c.url}/?t=${code}\n`);
+// One short take of a page that shows text. Returns what is left of it.
+async function take(name, text, { kind, at = 'plain', key } = {}) {
+  const c = await control(text, kind), out = join(dir, name); let said = '', auth = c.link(name);
+  if (key) writeFileSync(auth, 'abp_' + made('k', 64));
   try {
-    said += await tool('take.mjs', out, 'open', '--url', c.url, withKey ? '--key-file' : '--link-file', auth);
-    const steps = join(dir, name + '.json'); writeFileSync(steps, JSON.stringify([{ record: true }, { note: 'saw ' + text + ' in /Users/someone/x' }, { wait: 3 }, { stop: true }]));
-    said += await tool('take.mjs', out, 'do', steps);
-    said += await tool('take.mjs', out, 'look');
-    said += await tool('take.mjs', out, 'get', '/api/v0/anything');
-    said += await tool('take.mjs', out, 'close');
-  } finally { if (existsSync(join(out, '.browser'))) await tool('take.mjs', out, 'close'); c.server.closeAllConnections(); c.server.close(); }
-  const times = readdirSync(join(out, 'frames')).map(f => parseFloat(f));
-  const frames = readdirSync(join(out, 'frames')).map(f => createHash('sha256').update(readFileSync(join(out, 'frames', f))).digest('hex'));
-  return { out, said, seconds: Math.max(...times) - Math.min(...times), auth, ended: c.ended, log: readFileSync(join(out, 'actions.log'), 'utf8'), frames: new Set(frames) };
+    said += await run(at, 'take.mjs', out, 'open', '--url', c.url, key ? '--key-file' : '--link-file', auth);
+    said += await does(at, name, out, [{ wait: 0.5 }, { record: true }, { note: 'saw ' + text }, { wait: 1 }, { stop: true }]);
+    said += await run(at, 'take.mjs', out, 'look'); said += await run(at, 'take.mjs', out, 'get', '/api/v0/text'); said += await run(at, 'take.mjs', out, 'close');
+  } finally { if (existsSync(join(out, '.browser'))) await run(at, 'take.mjs', out, 'close').catch(() => {}); c.stop(); }
+  const files = readdirSync(join(out, 'frames')), times = files.map(parseFloat);
+  return { c, out, said, auth, log: readFileSync(join(out, 'actions.log'), 'utf8'), seconds: Math.max(...times) - Math.min(...times),
+    frames: new Set(files.map(f => createHash('sha256').update(readFileSync(join(out, 'frames', f))).digest('hex'))) };
 }
 const same = (a, b) => a.size === b.size && [...a].every(x => b.has(x));
+// Two takes that differ only in the secret. Where no frame differs, no frame holds any of it.
+async function twins(name, a, b, o = {}) {
+  const t = await Promise.all([take(name + 1, a, o), take(name + 2, b, { ...o, key: true })]);
+  assert.ok(same(t[0].frames, t[1].frames), 'a frame shows some of the secret'); return t;
+}
+const pem = c => `-----BEGIN RSA PRIVATE KEY-----\n${(made(c, 64) + '\n').repeat(3)}-----END RSA PRIVATE KEY-----`;
+const pids = async what => (await exec('pgrep', ['-f', what]).catch(() => ({ stdout: '' }))).stdout.split('\n').filter(Boolean).map(Number);
 
-test('a secret reaches no frame, log or output', async () => {
-  // Two takes that differ only in the secret. Where no frame differs, no frame holds any of it.
-  const [a, b] = await Promise.all([take('a', 'abp_' + made('W', 64), false), take('b', 'abp_' + made('i', 64), true)]);
-  assert.ok(a.frames.size >= 6, `each state of the page is in the frames: ${a.frames.size}`);
-  assert.ok(same(a.frames, b.frames), 'a frame shows some of the secret');
-  for (const t of [a, b]) {
-    assert.doesNotMatch(t.said + t.log, /abp_|7{20}|9{20}|k{20}/);
-    assert.match(t.log, /1 secret or private texts are painted over/); assert.ok(t.seconds >= 3, 'the take lasts to its stop');
-    assert.match(t.log, / in ~\/x/); assert.ok(t.ended, 'the sign-in is ended');
-    assert.ok(!existsSync(join(t.out, '.browser')), 'the browser profile is removed');
-    assert.match(await tool('cut.mjs', t.out, 'check'), /^clean/m);
-  }
-  assert.ok(!existsSync(a.auth), 'a used link is removed'); assert.ok(existsSync(b.auth), 'a key file is the person\'s');
-});
-
-test('the frames do show a text that is no secret', async () => {
-  const [a, b] = await Promise.all([take('c', 'xyz_' + made('W', 64), false), take('d', 'xyz_' + made('i', 64), false)]);
-  assert.ok(!same(a.frames, b.frames));
-});
-
-test('a used link signs in to nothing, and says so without it', async () => {
-  const c = await control('x'); const link = join(dir, 'used.auth'), out = join(dir, 'used'); writeFileSync(link, `${c.url}/?t=${made('7', 48)}`);
-  try {
-    await assert.rejects(tool('take.mjs', out, 'open', '--url', c.url, '--link-file', link), e => /used, expired/.test(e.message) && !/7{20}/.test(e.message));
-    assert.ok(!existsSync(join(out, '.browser')), 'the browser profile is removed');
-  } finally { c.server.closeAllConnections(); c.server.close(); }
-});
-
-test('a take stopped half way leaves no browser profile, and says the sign-in is open', async () => {
-  const c = await control('x'); const link = join(dir, 'half.auth'), out = join(dir, 'half'), code = made('7', 48); c.codes.add(code); writeFileSync(link, `${c.url}/?t=${code}`);
-  try {
-    for (const [signal, said] of [['SIGTERM', /nothing is open/], ['SIGKILL', /had stopped.*NOT BE ENDED/]]) {
-      c.codes.add(code); writeFileSync(link, `${c.url}/?t=${code}`); rmSync(join(out, 'frames'), { recursive: true, force: true });
-      await tool('take.mjs', out, 'open', '--url', c.url, '--link-file', link);
-      process.kill(+readFileSync(join(out, '.browser', 'pid'), 'utf8'), signal); await new Promise(r => setTimeout(r, 1500));
-      assert.match(await tool('take.mjs', out, 'close'), said);
-      await new Promise(r => setTimeout(r, 500)); assert.ok(!existsSync(join(out, '.browser')));
-      await assert.rejects(exec('pgrep', ['-f', join(out, '.browser')]), 'Chrome is gone');
-      assert.match(readFileSync(join(out, 'actions.log'), 'utf8'), /NOT BE ENDED/);
+describe('the demo recorder', { concurrency: 6 }, () => {
+  test('a token reaches no frame, log or output, however the page shows it', async () => {
+    for (const t of await twins('token', 'abp_' + made('W', 64), 'abp_' + made('i', 64), { kind: 'elements' })) {
+      assert.doesNotMatch(t.said + t.log, /abp_|7{20}|9{20}|k{20}/); assert.match(t.said, /\[hidden\]/); assert.match(t.log, /saw \[hidden\]/);
+      assert.ok(t.seconds >= 1, 'the take lasts to its stop'); assert.ok(t.c.ended, 'the sign-in is ended');
+      assert.ok(!existsSync(join(t.out, '.browser')), 'the browser profile is removed'); assert.match(await run('plain', 'cut.mjs', t.out, 'check'), /^clean/m);
+      assert.equal(existsSync(t.auth), t.out.endsWith('2'), 'a used link is removed, a key is the person\'s');
+      assert.deepEqual(t.c.back, [t.c.back[0], t.c.back[0]]); assert.match(t.c.back[0], /^abp_(W|i){64}$/, 'the filmed AgentBus gets back what it gave');
     }
-  } finally { c.server.closeAllConnections(); c.server.close(); }
-});
+  });
+  test('a token is hidden in a page that removes a text as it shows another', () => twins('detached', 'abp_' + made('W', 64), 'abp_' + made('i', 64), { kind: 'detached' }));
+  test('a private key is hidden whole', async () => {
+    for (const t of await twins('pem', pem('W'), pem('i'))) assert.doesNotMatch(t.said + t.log, /W{20}|i{20}|PRIVATE/);
+    const out = join(dir, 'pem-notes'); mkdirSync(out); writeFileSync(join(out, 'NOTES.md'), pem('W')); await assert.rejects(run('plain', 'cut.mjs', out, 'check'), /NOT CLEAN/);
+  });
+  test('the words of hide.txt and home folder names are hidden, the longest first', async () => {
+    for (const t of await twins('words', 'of AliceSmith in /Users/someone/x', 'of alice in /Users/other/x', { at: 'words' })) {
+      assert.doesNotMatch(t.said + t.log, /alice|smith|someone|other/i); assert.match(await run('words', 'cut.mjs', t.out, 'check'), /^clean.* 2 words/m);
+      writeFileSync(join(t.out, 'NOTES.md'), 'x\nby Alice'); await assert.rejects(run('words', 'cut.mjs', t.out, 'check'), /NOTES.md.*line 2/);
+      writeFileSync(join(t.out, 'NOTES.md'), 'in /Users/someone/x'); await assert.rejects(run('words', 'cut.mjs', t.out, 'check'), /NOT CLEAN/);
+    }
+  });
+  test('the frames do show a text that is no secret', async () => {
+    const [a, b] = await Promise.all([take('shown1', 'xyz_' + made('W', 64), { kind: 'elements' }), take('shown2', 'xyz_' + made('i', 64), { kind: 'elements' })]);
+    assert.ok(!same(a.frames, b.frames)); assert.match(a.said, /xyz_W{64}/);
+  });
 
-test('check finds a secret in a text', async () => {
-  const out = join(dir, 'bad'); mkdirSync(out); writeFileSync(join(out, 'NOTES.md'), 'see http://127.0.0.1:1/?t=' + made('7', 48));
-  await assert.rejects(tool('cut.mjs', out, 'check'), /NOTES.md holds 1 secret[^]*NOT CLEAN/);
-});
+  test('get reads the filmed AgentBus and no other', async () => {
+    const c = await control('x'), other = await control('y'), out = join(dir, 'get'), host = other.url.slice(5);
+    try {
+      await run('plain', 'take.mjs', out, 'open', '--url', c.url, '--link-file', c.link('get'));
+      for (const p of [other.url + '/steal', host + '/steal', '/\\' + host.slice(2) + '/steal', 'steal']) await run('plain', 'take.mjs', out, 'get', p).catch(() => {});
+      assert.deepEqual(other.heard, [], 'another address heard from the recorder');
+      await assert.rejects(run('plain', 'take.mjs', out, 'get', other.url + '/steal'), /get takes a path/);
+      const { stdout } = await exec('node', [join(dir, 'plain', 'take.mjs'), 'get', '--out', out, '/api/v0/real']); assert.match(stdout, /"text":"x"/); assert.ok(c.heard.some(([u]) => u === '/api/v0/real'));
+    } finally { await run('plain', 'take.mjs', out, 'close').catch(() => {}); c.stop(); other.stop(); }
+  });
 
-test('a film is cut from a take, at real speed, with its card, poster and table', async () => {
-  const out = join(dir, 'film'); mkdirSync(join(out, 'frames'), { recursive: true });
-  await exec('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=s=1920x1080:r=10:d=6', '-start_number', '0', join(out, 'frames', '10%02d.jpg')]);
-  for (const f of readdirSync(join(out, 'frames'))) { const n = +f.slice(2, 4); writeFileSync(join(out, 'frames', (1000 + n / 10).toFixed(4) + '.jpg'), readFileSync(join(out, 'frames', f))); rmSync(join(out, 'frames', f)); }
-  const cut = join(out, 'cut.json');
-  writeFileSync(cut, JSON.stringify({ poster: 1, segments: [{ from: 3, to: 5, caption: 'One <b> & "two"', hide: [[10, 10, 5, 5]] }, { from: 0, to: 1, top: true, caption: 'x' }], card: { title: 'End', seconds: 2 } }));
-  assert.match(await tool('cut.mjs', out, 'build', cut), /demo\.mp4: 5\.0 s/);
-  const table = readFileSync(join(out, 'cut-table.md'), 'utf8');
-  assert.match(table, /The film shows 3\.0 s of it/); assert.match(table, /\| 0:02\.0-0:03\.0 \| 0-1 \| yes \|/);
-  const { stdout } = await exec('ffprobe', ['-v', 'error', '-show_entries', 'stream=pix_fmt,color_range', '-of', 'csv=p=0', join(out, 'demo.mp4')]); assert.match(stdout, /^yuv420p,tv/);
-  assert.ok(existsSync(join(out, 'poster.png'))); assert.ok(!readdirSync(out).some(f => f.startsWith('.cut-')));
-  await assert.rejects(tool('cut.mjs', out, 'build', (writeFileSync(cut, '{"segments":[{"from":9,"to":10}]}'), cut)), /segment 0/);
-  await tool('cut.mjs', out, 'sheet', join(out, 's.png'), '0', '2.5'); await tool('cut.mjs', out, 'film', join(out, 'demo.mp4'), join(out, 'f.png'));
-  assert.ok(existsSync(join(out, 's.png')) && existsSync(join(out, 'f.png')));
+  // What ends the recorder, and whether the sign-in is ended then. close must say which, each time it is asked.
+  for (const [name, which, signal, ended] of [['the recorder is asked to stop, as at the end of its turn', 'serve', 'SIGTERM', true], ['Chrome is ended by force', 'chrome', 'SIGKILL', true], ['the recorder is ended by force', 'serve', 'SIGKILL', false]]) {
+    test(`close says how the sign-in is when ${name}`, async () => {
+      const c = await control('x'), id = which + signal, out = join(dir, id);
+      try {
+        await run('plain', 'take.mjs', out, 'open', '--url', c.url, '--link-file', c.link(id)); const profile = `user-data-dir=${join(out, '.browser')}`;
+        const serve = await pids(`take.mjs serve .*${out}`), chrome = Math.min(...await pids(profile)); process.kill(which === 'serve' ? serve[0] : chrome, signal);
+        for (let i = 0; i < 60 && (await pids(`take.mjs serve .*${out}`)).length; i++) await wait(100);
+        for (let i = 0; i < 2; i++) await run('plain', 'take.mjs', out, 'close').then(said => { assert.ok(ended, said); assert.match(said, /the sign-in is ended/); }, e => { assert.ok(!ended, e.message); assert.match(e.message, /SIGN-IN si_1 IS NOT ENDED/); });
+        assert.equal(c.ended, ended);
+        for (let i = 0; i < 50 && (await pids(profile)).length; i++) await wait(100); // Chrome's helpers end a moment after it
+        assert.deepEqual(await pids(profile), [], 'Chrome is gone'); assert.ok(!existsSync(join(out, '.browser')), 'nothing is left');
+      } finally { c.stop(); for (const p of await pids(out)) try { process.kill(p, 'SIGKILL'); } catch {} }
+    });
+  }
+
+  test('an open that fails leaves nothing, and keeps a link it did not use', async () => {
+    const c = await control('x'), out = join(dir, 'fails'), link = c.link('fails'), open = (...a) => run('plain', 'take.mjs', out, 'open', '--url', c.url, ...a);
+    try {
+      writeFileSync(link, c.url + '/'); await assert.rejects(open('--link-file', link), /holds no sign-in link/); assert.ok(existsSync(link));
+      c.link('fails'); c.codes.clear(); await assert.rejects(open('--link-file', link), e => /used or expired/.test(e.message) && !/7{20}/.test(e.message)); assert.ok(!existsSync(link));
+      assert.ok(!existsSync(join(out, '.browser')) && !existsSync(join(out, 'frames')));
+      assert.match(await open('--link-file', c.link('fails')), /signed in/); assert.match(await run('plain', 'take.mjs', out, 'close'), /is ended/);
+    } finally { c.stop(); }
+  });
+  test('steps work the page, and a wrong one is refused', async () => {
+    const c = await control('x'), out = join(dir, 'steps'), go = steps => does('plain', 'steps', out, steps);
+    try {
+      await run('plain', 'take.mjs', out, 'open', '--url', c.url, '--link-file', c.link('steps'));
+      await go([{ type: 'hello', into: 'Box', pace: 1 }, { click: 'Press me' }, { until: 'pressed hello', max: 3 }, { gone: 'pressed bye', max: 3 }, { point: [500, 500] }, { scroll: 300, ms: 200 }, { key: 'Tab' }]);
+      await assert.rejects(go([{ stop: true }]), /nothing is recorded yet/); await assert.rejects(go([{ note: 'x', click: 'y' }]), /a step is one of.*No step was done/);
+      await assert.rejects(go([{ wait: 0 }, { type: 'abp_' + made('W', 64) }]), e => /step 1: its text holds something/.test(e.message) && !/W{20}/.test(e.message)); await assert.rejects(go([{ click: 'No such' }]), /run look/);
+    } finally { await run('plain', 'take.mjs', out, 'close').catch(() => {}); c.stop(); }
+  });
+
+  test('a film is cut as the cut says, or not at all', async () => {
+    const out = join(dir, 'film'), frames = join(out, 'frames'); mkdirSync(frames, { recursive: true });
+    await exec('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'color=white:s=1920x984:r=10:d=6.1', '-start_number', '0', join(frames, 'n%02d.jpg')]);
+    for (const f of readdirSync(frames)) { writeFileSync(join(frames, (1000 + f.slice(1, 3) / 10).toFixed(4) + '.jpg'), readFileSync(join(frames, f))); rmSync(join(frames, f)); }
+    writeFileSync(join(out, 'l.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>');
+    const cut = join(out, 'cut.json'), build = o => { writeFileSync(cut, JSON.stringify(o)); return run('plain', 'cut.mjs', out, 'build', cut); };
+    const good = { poster: 1, segments: [{ from: 3, to: 5, caption: 'One <b> &\n"two"', hide: [[0, 0, 50, 50]] }, { from: 0, to: 1 }, { from: 1.5, to: 2.5, caption: 'x' }], card: { title: 'End', seconds: 2, logo: 'l.svg' } };
+    assert.match(await build(good), /^demo\.mp4, in the --out folder: 6\.0 s/);
+    const table = readFileSync(join(out, 'cut-table.md'), 'utf8'); assert.match(table, /take is 6\.0 s. The film shows 4\.0 s of it, at real speed; 2\.0 s are cut/);
+    assert.match(table, /\| 0:02\.0-0:03\.0 \| 0-1 \| yes \|[^]*\| 1\.5-2\.5 \| yes \|/); assert.match(table, /\| 1 \| One <b> & "two" \|/);
+    const mp4 = join(out, 'demo.mp4'), { stdout } = await exec('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height,pix_fmt,color_range', '-of', 'csv=p=0', mp4]); assert.match(stdout, /^1920,1080,yuv420p,tv/);
+    // The page is whole above the caption: its last row is the page's own white, and the first row of the band is not.
+    const { stdout: px } = await exec('ffmpeg', ['-loglevel', 'error', '-ss', '1', '-i', mp4, '-frames:v', '1', '-vf', 'crop=1920:4:0:980,format=gray,scale=1:4:flags=area', '-f', 'rawvideo', '-'], { encoding: 'buffer' }); assert.ok(px[0] > 240, `the page is covered: ${[...px]}`);
+    const { stdout: band } = await exec('ffmpeg', ['-loglevel', 'error', '-ss', '1', '-i', mp4, '-frames:v', '1', '-vf', 'crop=100:90:0:988,format=gray,scale=1:1:flags=area', '-f', 'rawvideo', '-'], { encoding: 'buffer' }); assert.ok(band[0] < 40);
+    const seg = s => ({ segments: [s] });
+    for (const [o, why] of [[seg({ from: 4, to: 20 }), /6\.0 s long/], [seg({ from: 0, to: 1, captoin: 'x' }), /no "captoin"/], [{ ...good, poster: 9 }, /poster/], [{ ...good, card: {} }, /no title/],
+      [seg({ from: 0, to: 1, hide: [[1, 2, 3]] }), /hide box/], [seg({ from: 0, to: 1, caption: 'abp_' + made('W', 64) }), /hidden in the film/]]) await assert.rejects(build(o), why);
+    writeFileSync(join(out, 'actions.log'), '1 in the cut, give each segment a hide box over it\n'); await assert.rejects(build(seg({ from: 0, to: 1 })), /needs a hide box/);
+    await run('plain', 'cut.mjs', out, 'sheet', join(out, 's.png'), '0', '2.5'); await run('plain', 'cut.mjs', out, 'film', mp4, join(out, 'f.png'));
+    assert.ok(['poster.png', 's.png', 'f.png'].every(f => existsSync(join(out, f)))); assert.ok(!readdirSync(out).some(f => f.startsWith('.cut-')));
+    writeFileSync(join(out, 'NOTES.md'), 'see http://127.0.0.1:1/?t=' + made('7', 48)); await assert.rejects(run('plain', 'cut.mjs', out, 'check'), /NOTES.md.*line 1[^]*NOT CLEAN/);
+    rmSync(join(out, 'NOTES.md')); symlinkSync('/', join(out, 'NOTES.md')); await assert.rejects(run('plain', 'cut.mjs', out, 'check'), /is a link/);
+  });
 });
