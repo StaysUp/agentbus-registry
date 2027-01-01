@@ -1,9 +1,10 @@
 package: github
 kind: integration
-version: 11
+version: 12
 title: GitHub
 description: |
-  Read repositories, issues and CI, push with git, open pull requests and issues.
+  Read repositories, releases, tags, commits, issues and CI, push with git,
+  open pull requests and issues.
 
   To set it up, a person adds it, then saves a GitHub token for it: in the
   cockpit, under Keys, Tokens, or through the API as the secret
@@ -73,15 +74,22 @@ spec:
   mcp:
     endpoint: https://api.githubcopilot.com/mcp/
     headers:
-      X-MCP-Tools: get_me,list_branches,get_commit,get_file_contents,list_pull_requests,pull_request_read,actions_get,actions_list,get_job_logs,create_pull_request,list_issues,issue_read,search_issues,create_issue,add_issue_comment
+      X-MCP-Tools: get_me,list_branches,get_commit,list_commits,list_tags,list_releases,get_latest_release,get_file_contents,list_pull_requests,pull_request_read,actions_get,actions_list,get_job_logs,create_pull_request,list_issues,issue_read,search_issues,create_issue,add_issue_comment
       # Names and arguments read on 2026-12-28 in github/github-mcp-server v2.4.2
-      # (2026-12-22). issues_granular gives create_issue, which only creates; the
-      # default issue_write in its place can also close an issue.
+      # (2026-12-22). list_commits, list_tags, list_releases and
+      # get_latest_release read on 2027-01-01 in the same release, still the
+      # current one; each takes owner and repo. issues_granular gives
+      # create_issue, which only creates; the default issue_write in its place
+      # can also close an issue.
       X-MCP-Features: issues_granular
     tools:
       get_me: tool:read
       list_branches: tool:read
       get_commit: tool:read
+      list_commits: tool:read
+      list_tags: tool:read
+      list_releases: tool:read
+      get_latest_release: tool:read
       get_file_contents: tool:read
       list_pull_requests: tool:read
       pull_request_read: tool:read
