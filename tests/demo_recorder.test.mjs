@@ -57,7 +57,7 @@ const PAGES = {
     $('a').textContent = 'tried them all';`,
 };
 const page = kind => `<!doctype html><style>body{font:18px monospace}input,textarea,select{width:1500px;font:18px monospace}pre{font:12px monospace}</style>
-<pre id=a></pre><pre id=b></pre><div id=h></div><input id=i aria-label=Field><textarea id=x rows=3></textarea><select id=s></select><input id=r><p id=t></p><p id=p></p><p id=e></p>
+<pre id=a></pre><pre id=b></pre><div id=h></div><input id=i aria-label=Field><textarea id=x rows=3></textarea><select id=s></select><input id=r><p id=t></p><p id=p></p><p id=e></p><p id=z></p>
 <input id=f aria-label=Box><button onclick="document.getElementById('o').textContent='pressed '+document.getElementById('f').value">Press me</button><p id=o></p><div style="height:3000px"></div>
 <script>(async () => {
   const $ = id => document.getElementById(id), code = new URLSearchParams(location.search).get('t'); history.replaceState(null, '', '/');
@@ -67,6 +67,7 @@ const page = kind => `<!doctype html><style>body{font:18px monospace}input,texta
   await fetch('/open', { method: 'POST', body: text });
   await get('/api/v0/bytes', { method: 'POST', body: JSON.stringify([...new Uint8Array(await (await get('/api/v0/picture')).arrayBuffer())]) });
   ${PAGES[kind]}
+  $('z').textContent = 'all is shown';
 })();</script>`;
 
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0xff, 0, 0xfe];
@@ -114,7 +115,7 @@ async function take(name, text, { kind, at = 'plain', key } = {}) {
   if (key) writeFileSync(auth, 'abp_' + made('k', 64));
   try {
     said += await run(at, 'take.mjs', out, 'open', '--url', c.url, key ? '--key-file' : '--link-file', auth);
-    said += await does(at, name, out, [{ wait: 0.5 }, { record: true }, { note: 'saw ' + text }, { wait: 1 }, { stop: true }]);
+    said += await does(at, name, out, [{ until: 'all is shown', max: 20 }, { record: true }, { note: 'saw ' + text }, { wait: 1 }, { stop: true }]);
     said += await run(at, 'take.mjs', out, 'look'); said += await run(at, 'take.mjs', out, 'get', '/api/v0/text'); said += await run(at, 'take.mjs', out, 'close');
   } finally { if (existsSync(join(out, '.browser'))) await run(at, 'take.mjs', out, 'close').catch(() => {}); c.stop(); }
   const files = readdirSync(join(out, 'frames')), times = files.map(parseFloat);
@@ -137,7 +138,7 @@ describe('the demo recorder', { concurrency: 6 }, () => {
       assert.ok(t.seconds >= 1, 'the take lasts to its stop'); assert.ok(t.c.ended, 'the sign-in is ended');
       assert.ok(!existsSync(join(t.out, '.browser')), 'the browser profile is removed'); assert.match(await run('plain', 'cut.mjs', t.out, 'check'), /^clean/m);
       assert.equal(existsSync(t.auth), t.out.endsWith('2'), 'a used link is removed, a key is the person\'s');
-      assert.deepEqual(t.c.back, [t.c.back[0], t.c.back[0]]); assert.match(t.c.back[0], /^\[hidden-\d\]$/, 'a key is never given back');
+      assert.deepEqual(t.c.back, [], 'what holds a hidden key is not sent, so no mark is saved over it');
     }
   });
   test('a token is hidden in a page that removes a text as it shows another', () => twins('detached', 'abp_' + made('W', 64), 'abp_' + made('i', 64), { kind: 'detached' }));
@@ -167,7 +168,7 @@ describe('the demo recorder', { concurrency: 6 }, () => {
   });
   test('hiding twice changes nothing, also with a word that is in the mark', async () => {
     const t = await take('dennis', 'Dennis has abp_' + made('W', 64), { at: 'short' }); assert.match(t.log, /saw \[hidden-\d\]nis has \[hidden-\d\]\n/); assert.match(await run('short', 'cut.mjs', t.out, 'check'), /^clean/m);
-    assert.match(t.c.back[0], /^Dennis has \[hidden-\d\]$/);
+    assert.deepEqual(t.c.back, []);
   });
   test('a private key is hidden whole', async () => {
     for (const t of await twins('pem', pem('W'), pem('i'))) assert.doesNotMatch(t.said + t.log, /W{20}|i{20}|PRIVATE/);

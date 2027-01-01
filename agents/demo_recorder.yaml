@@ -293,6 +293,8 @@ spec:
             for await (const d of q) parts.push(d);
             const mine = q.headers.authorization === 'Bearer ' + word, give = mine ? back : s => s;
             let body = Buffer.concat(parts); if (isUtf8(body)) body = clean(String(body), give);
+            // A form that shows a hidden key would save the mark over the key: that is not sent.
+            if (mine && !['GET', 'HEAD'].includes(q.method) && /\[hidden-\d+]/.test(String(body))) { s.writeHead(409, { 'Content-Type': 'application/json' }); return s.end('{"error":"the recorder did not send this: it holds a key that is hidden in the film"}'); }
             if (u.pathname === '/api/v0/signin') { const ok = JSON.parse(body).code === word; s.writeHead(ok ? 200 : 401, { 'Content-Type': 'application/json' }); return s.end(JSON.stringify(ok ? { token: word } : { error: 'refused' })); }
             const headers = Object.fromEntries(some(q.headers, give));
             if (mine) headers.authorization = 'Bearer ' + key();
