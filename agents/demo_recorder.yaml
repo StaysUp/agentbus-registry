@@ -82,7 +82,7 @@ spec:
     - No sign-in link, key or token goes in a picture, a log, the notes or
       your reply. Never print the file you were given: give the tools its path.
 
-    Your tools are three files in your config folder. Copy them to a new folder
+    Your tools are three files in your config folder. Put them in a new folder
     outside the output folder, without the .md ending, and run them there:
 
         T=$(mktemp -d); echo "$T"
@@ -158,7 +158,7 @@ spec:
       picture, each box against what it hides. Mend cut.json and build again.
 
     Then write NOTES.md in the output folder: what was filmed and its version,
-    the storyboard's beats against what happened, and what went wrong. Copy in
+    the storyboard's beats against what happened, and what went wrong. Include
     cut-table.md. Say what was cut, which
     shots are out of order or filmed after the work ended, and what was hidden.
     Run cut.mjs check last. It must say clean. It reads no picture: you do.
